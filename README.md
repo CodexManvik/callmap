@@ -8,16 +8,19 @@ It started as the prototype behind a PRD I wrote after trying an AI coding tool'
 
 ```
 $ callmap extract microservices-demo -o out/boutique.json
-12 units, 10 proto services, 16 edges
-  checkoutservice -> cartservice   [grpc, resolved]  src/checkoutservice/main.go:325
-  checkoutservice -> paymentservice [grpc, resolved] src/checkoutservice/main.go:370
-  frontend -> shoppingassistantservice [wiring, inferred] src/frontend/main.go:139
-  loadgenerator -> frontend        [http, inferred]  src/loadgenerator/Dockerfile:52
+12 units, 9 proto services, 17 edges
+  cartservice -> redis-cart (infra)  [wiring, inferred]  src/cartservice/src/Startup.cs:29
+  checkoutservice -> cartservice  [grpc, resolved]  src/checkoutservice/main.go:325
+  checkoutservice -> paymentservice  [grpc, resolved]  src/checkoutservice/main.go:370
+  frontend -> shoppingassistantservice  [wiring, inferred]  src/frontend/main.go:139
+  loadgenerator -> frontend  [http, inferred]  src/loadgenerator/Dockerfile:52
   ...
 $ callmap score out/boutique.json tests/fixtures/online-boutique.truth.json
 edges found 16/16 (recall 100%, precision 100%)
   gRPC 14/14   HTTP 2/2   kind correct 16/16
 ```
+
+The 17th edge goes to infrastructure (a data store), which the ground truth doesn't count, so the scorer leaves it out. For `frontend -> shoppingassistantservice` the cited line is where the address is read from config; the HTTP call itself is at `handlers.go:464`.
 
 ## How it works
 
@@ -36,7 +39,7 @@ Edge confidence: `resolved` (client and server both found in code), `inferred` (
 | Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP), and nothing extra between application units. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. It also reports one edge to infrastructure (cartservice → redis-cart), which the truth doesn't count. |
 | OpenTelemetry Demo @ bc82e79 | 43 edges (31 between application units, 12 to infrastructure such as flagd, a database and valkey), **not scored** (no ground truth). An independent reviewer opened the cited line for the 14 edges from `checkout` and `frontend` and about 25 others; none were fabricated. It found gRPC, HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka, WebSocket and the Envoy proxy routes. Known misses are listed under Limits. |
 
-Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on, and it, and the tests I wrote alongside it, exposed bugs that are now fixed and covered: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
+Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on. It, and the tests written alongside it, exposed bugs that are now fixed and covered, which makes it a development set from then on, not a held-out test (a held-out score needs a third repo with its own ground truth). The bugs: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
 
 ## Into ServiceMap
 
