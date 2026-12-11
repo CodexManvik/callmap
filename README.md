@@ -75,6 +75,10 @@ node src/cli.js score out.json truth.json
 
 Needs Node 20+. The one dependency is `yaml`.
 
+## How it was built
+
+Built with Claude Code, directed from the findings of a product review of Code0. The ground truth was fixed by hand before the tool ran, the tool is tested on synthetic repos so no network or clone is needed, and a separate reviewer agent audited the claims against the OpenTelemetry Demo's source before release. Commits carry the `Co-Authored-By` trailer.
+
 ## Related
 
 - The PRD this prototype supports: [code0-pm-report](https://github.com/CodexManvik/code0-pm-report), `submission/04_PRD_blast_radius.md` (FR-1 to FR-6).
