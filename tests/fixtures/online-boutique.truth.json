@@ -1,0 +1,23 @@
+{
+  "repo": "GoogleCloudPlatform/microservices-demo",
+  "commit": "cd7185d",
+  "source": "Hand-mapped before running any tool; see exploration/ground_truth.md in CodexManvik/code0-pm-report",
+  "edges": [
+    {"from":"frontend","to":"adservice","kind":"grpc"},
+    {"from":"frontend","to":"cartservice","kind":"grpc"},
+    {"from":"frontend","to":"checkoutservice","kind":"grpc"},
+    {"from":"frontend","to":"currencyservice","kind":"grpc"},
+    {"from":"frontend","to":"productcatalogservice","kind":"grpc"},
+    {"from":"frontend","to":"recommendationservice","kind":"grpc"},
+    {"from":"frontend","to":"shippingservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"cartservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"currencyservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"emailservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"paymentservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"productcatalogservice","kind":"grpc"},
+    {"from":"checkoutservice","to":"shippingservice","kind":"grpc"},
+    {"from":"recommendationservice","to":"productcatalogservice","kind":"grpc"},
+    {"from":"frontend","to":"shoppingassistantservice","kind":"http"},
+    {"from":"loadgenerator","to":"frontend","kind":"http"}
+  ]
+}

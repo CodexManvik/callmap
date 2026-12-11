@@ -1,0 +1,62 @@
+# callmap
+
+Finds which services call which, straight from a repo. Every edge comes with the file and line that proves it.
+
+It started as the prototype behind a PRD I wrote after trying an AI coding tool's dependency graph on Online Boutique (11 services, 5 languages). The tool's chat could explain the call graph correctly, but its Graph view showed none of the 16 service-to-service edges. This is the missing piece: read the code and the deployment config, and produce the edges.
+
+```
+$ callmap extract microservices-demo -o out/boutique.json
+12 units, 10 proto services, 16 edges
+  checkoutservice -> cartservice   [grpc, resolved]  src/checkoutservice/main.go:325
+  checkoutservice -> paymentservice [grpc, resolved] src/checkoutservice/main.go:370
+  frontend -> shoppingassistantservice [wiring, inferred] src/frontend/main.go:139
+  loadgenerator -> frontend        [http, inferred]  src/loadgenerator/Dockerfile:52
+  ...
+$ callmap score out/boutique.json tests/fixtures/online-boutique.truth.json
+edges found 16/16 (recall 100%, precision 100%)
+  gRPC 14/14   HTTP 2/2   kind correct 16/16
+```
+
+## How it works
+
+1. **Units.** A directory with a Dockerfile is a deployable unit. A Dockerfile nested inside another unit (a `genproto` build helper) is not a new one.
+2. **Protos.** Reads every `.proto` for service and rpc names.
+3. **Servers.** Finds who implements each service: Go `RegisterXServer`, Python `add_XServicer_to_server`, Node `addService(...X.service)` (also when wrapped over lines), Java `XGrpc.XImplBase`, C# `XBase`, C++ `X::Service`.
+4. **Clients.** Finds who calls each service: Go `NewXClient`, Python `XStub`, Node/TypeScript `new XClient`, Java stub types, C# `XClient`. Generated files (`*.pb.go`, `*_pb2_grpc.py`, "DO NOT EDIT" headers) and tests are skipped, because a file that only declares a stub is not a caller. An edge exists when a hand-written client meets a server in another unit.
+5. **Wiring.** Reads env vars in Kubernetes Deployments and Docker Compose services (resolving `${VAR}` from `.env`) whose value names another unit, such as `CURRENCY_ADDR=currency:7000`. This is how plain HTTP calls are found. It is kept only when the owner's own code reads the variable, so unused config doesn't create edges. `OTEL_*` variables are ignored: every service exports telemetry, and that isn't a dependency between them.
+
+Edge confidence: `resolved` (client and server both found in code), `inferred` (wiring plus a code reference), `declared` (wiring only, shown with `--declared`).
+
+## Results
+
+| Repo | Result |
+|---|---|
+| Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP). No false edges. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. |
+| OpenTelemetry Demo @ bc82e79 | 31 edges, **not scored** (no ground truth). I read the evidence line for each of the 13 edges from `checkout` and `frontend`; all are real. It found gRPC (frontend, checkout, recommendation), HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka dependencies, and the Envoy proxy routes. |
+
+Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on, and it exposed four real bugs that are now fixed and tested: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
+
+## Limits
+
+- Pattern matching, not a parser. Dynamic dispatch, service discovery through a registry, and calls built from computed hosts are invisible.
+- Edges are between units, not methods. It doesn't yet say which rpc is called.
+- Rust (tonic), Ruby and PHP servers are not recognised as gRPC servers; their HTTP edges are found through wiring only.
+- An env var that a framework reads on its own (Locust's `LOCUST_HOST`) never appears in code, so it only shows with `--declared`.
+- Helm templates (`{{ }}`) are skipped.
+- Infrastructure (Kafka, an OpenTelemetry collector, a proxy) shows up as ordinary units when it has a Dockerfile. There is no type column yet.
+
+## Use
+
+```
+npm install
+npm test                     # 10 tests on synthetic repos, no network
+node src/cli.js extract <repo> [-o out.json] [--declared]
+node src/cli.js score out.json truth.json
+```
+
+Needs Node 20+. The one dependency is `yaml`.
+
+## Related
+
+- The PRD this prototype supports: [code0-pm-report](https://github.com/CodexManvik/code0-pm-report), `submission/04_PRD_blast_radius.md` (FR-1 to FR-6).
+- The graph UI that can display these edges: [frigga_sde](https://github.com/CodexManvik/frigga_sde) (ServiceMap).
