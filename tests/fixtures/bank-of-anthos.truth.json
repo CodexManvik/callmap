@@ -1,0 +1,14 @@
+{
+  "repo": "GoogleCloudPlatform/bank-of-anthos",
+  "commit": "f2d05f7",
+  "source": "Hand-traced from source before callmap was ever run on this repo: frontend/frontend.py:782-792 reads one *_API_ADDR per backend; ledgerwriter/LedgerWriterController.java:86 reads BALANCES_API_ADDR; loadgenerator/Dockerfile:49 uses FRONTEND_ADDR. Counting rule as for Online Boutique: calls between application services only, not the two Postgres databases.",
+  "edges": [
+    {"from":"frontend","to":"ledgerwriter","kind":"http"},
+    {"from":"frontend","to":"userservice","kind":"http"},
+    {"from":"frontend","to":"balancereader","kind":"http"},
+    {"from":"frontend","to":"transactionhistory","kind":"http"},
+    {"from":"frontend","to":"contacts","kind":"http"},
+    {"from":"ledgerwriter","to":"balancereader","kind":"http"},
+    {"from":"loadgenerator","to":"frontend","kind":"http"}
+  ]
+}
