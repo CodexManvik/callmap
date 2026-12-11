@@ -32,9 +32,22 @@ Edge confidence: `resolved` (client and server both found in code), `inferred` (
 | Repo | Result |
 |---|---|
 | Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP). No false edges. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. |
-| OpenTelemetry Demo @ bc82e79 | 31 edges, **not scored** (no ground truth). I read the evidence line for each of the 13 edges from `checkout` and `frontend`; all are real. It found gRPC (frontend, checkout, recommendation), HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka dependencies, and the Envoy proxy routes. |
+| OpenTelemetry Demo @ bc82e79 | 31 edges, **not scored** (no ground truth). I read the evidence line for each of the 14 edges from `checkout` and `frontend`; all are real. It found gRPC (frontend, checkout, recommendation), HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka dependencies, and the Envoy proxy routes. |
 
-Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on, and it exposed four real bugs that are now fixed and tested: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
+Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on, and it, and the tests I wrote alongside it, exposed bugs that are now fixed and covered: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
+
+## Into ServiceMap
+
+`callmap push` creates the services and dependencies in a [ServiceMap](https://github.com/CodexManvik/frigga_sde) catalog (kafka-like targets become `async`, databases `datastore`, everything else `sync`; cycles are skipped and reported):
+
+```
+$ callmap push out/boutique.json --api http://localhost:3100 --team boutique
+ServiceMap: 12 services created (0 already there), 16 dependencies added
+$ curl localhost:3100/api/services/currencyservice/blast-radius
+checkoutservice:1  frontend:1  loadgenerator:2
+```
+
+That is the answer to "who is affected if CurrencyService changes?" that took an AI chat 44 s and about 5k tokens to work out by hand, now a database query from a graph the code produced. Note that blast radius here is service-level: it assumes the change is to the service's contract.
 
 ## Limits
 

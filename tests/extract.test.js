@@ -118,3 +118,20 @@ test('line numbers are the same for CRLF files', () => {
   assert.equal(extract(lf).edges[0].evidence[0].line, 3);
   assert.equal(extract(crlf).edges[0].evidence[0].line, 3);
 });
+
+import { toPayload } from '../src/servicemap.js';
+
+test('ServiceMap payload maps kinds to dependency types and keeps slugs valid', () => {
+  const result = {
+    root: 'demo',
+    edges: [
+      { from: 'web', to: 'api', kind: 'grpc' },
+      { from: 'api', to: 'kafka', kind: 'wiring' },
+      { from: 'api', to: 'postgres', kind: 'wiring' },
+    ],
+  };
+  const p = toPayload(result, { team: 'platform', tier: 2 });
+  assert.deepEqual(p.services.map((s) => s.slug), ['api', 'kafka', 'postgres', 'web']);
+  assert.ok(p.services.every((s) => s.tier === 2 && s.ownerTeam === 'platform' && s.name.length >= 2));
+  assert.deepEqual(p.dependencies.map((d) => d.type), ['sync', 'async', 'datastore']);
+});

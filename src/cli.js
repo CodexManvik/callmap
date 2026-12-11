@@ -3,14 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { extract } from './extract.js';
 import { score } from './score.js';
+import { toPayload, push } from './servicemap.js';
 
 const args = process.argv.slice(2);
 const includeDeclared = args.includes('--declared');
-const [cmd, a, b, c] = args.filter((x) => x !== '--declared');
+const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const [cmd, a, b, c] = args.filter((x, i) => x !== '--declared' && !['--api', '--key', '--team', '--tier'].includes(x) && !['--api', '--key', '--team', '--tier'].includes(args[i - 1]));
 const pct = (n) => `${(n * 100).toFixed(0)}%`;
 
 function usage() {
-  console.error('usage:\n  callmap extract <repo> [-o out.json] [--declared]\n  callmap score <out.json> <truth.json>');
+  console.error('usage:\n  callmap extract <repo> [-o out.json] [--declared]\n  callmap score <out.json> <truth.json>\n  callmap push <out.json> --api http://localhost:3000 [--key K] [--team NAME] [--tier 1|2|3]');
   process.exit(2);
 }
 
@@ -35,4 +37,12 @@ if (cmd === 'extract' && a) {
   if (s.missing.length) console.log(`  missing: ${s.missing.join(', ')}`);
   if (s.extra.length) console.log(`  not in truth: ${s.extra.join(', ')}`);
   process.exit(s.found === s.total && !s.extra.length ? 0 : 1);
+} else if (cmd === 'push' && a && flag('--api')) {
+  const result = JSON.parse(fs.readFileSync(a, 'utf8'));
+  const payload = toPayload(result, { team: flag('--team'), tier: Number(flag('--tier')) || undefined });
+  const r = await push(payload, { api: flag('--api'), key: flag('--key') });
+  console.log(`ServiceMap: ${r.created} services created (${r.existing} already there), ${r.edges} dependencies added`);
+  for (const x of r.cycles) console.log(`  skipped, would create a cycle: ${x}`);
+  for (const x of r.failed) console.log(`  failed: ${x}`);
+  process.exit(r.failed.length ? 1 : 0);
 } else usage();
