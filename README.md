@@ -1,5 +1,7 @@
 # callmap
 
+[![CI](https://github.com/CodexManvik/callmap/actions/workflows/ci.yml/badge.svg)](https://github.com/CodexManvik/callmap/actions/workflows/ci.yml)
+
 Finds which services call which, straight from a repo. Every edge comes with the file and line that proves it.
 
 It started as the prototype behind a PRD I wrote after trying an AI coding tool's dependency graph on Online Boutique (11 services, 5 languages). The tool's chat could explain the call graph correctly, but its Graph view showed none of the 16 service-to-service edges. This is the missing piece: read the code and the deployment config, and produce the edges.
