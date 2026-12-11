@@ -7,6 +7,7 @@ const DATASTORE = /(postgres|mysql|mongo|redis|valkey|cassandra|dynamo|memcache|
 const prettyName = (slug) => slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).padEnd(2, ' ');
 
 export function toPayload(result, { team = 'unassigned', tier = 3, repoUrl } = {}) {
+  // Infrastructure targets (flagd, a database) become services too, so the map shows what the app depends on.
   const used = new Set(result.edges.flatMap((e) => [e.from, e.to]));
   const services = [...used].sort().map((slug) => ({
     slug,

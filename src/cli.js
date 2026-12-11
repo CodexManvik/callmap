@@ -17,7 +17,9 @@ function usage() {
 }
 
 if (cmd === 'extract' && a) {
-  const result = extract(a, { includeDeclared });
+  if (b === '-o' && !c) { console.error('-o needs a file path'); process.exit(2); }
+  let result;
+  try { result = extract(a, { includeDeclared }); } catch (err) { console.error(err.message); process.exit(2); }
   const outPath = b === '-o' ? c : null;
   if (outPath) {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -26,10 +28,18 @@ if (cmd === 'extract' && a) {
   console.log(`${result.units.length} units, ${Object.keys(result.services).length} proto services, ${result.edges.length} edges`);
   for (const e of result.edges) {
     const ev = e.evidence[0];
-    console.log(`  ${e.from} -> ${e.to}  [${e.kind}, ${e.confidence}]  ${ev.file}:${ev.line}`);
+    console.log(`  ${e.from} -> ${e.to}${e.targetKind === 'infra' ? ' (infra)' : ''}  [${e.kind}, ${e.confidence}]  ${ev.file}:${ev.line}`);
   }
-  if (result.notes.unresolvedCalls.length) console.log(`  ${result.notes.unresolvedCalls.length} call(s) to a proto service with no implementation found`);
-  if (result.notes.wiringNotReadByCode.length) console.log(`  ${result.notes.wiringNotReadByCode.length} wired env var(s) never read by the owner's code`);
+  if (result.warning) console.log(`  warning: ${result.warning}`);
+  const show = (title, rows, fmt) => {
+    if (!rows.length) return;
+    console.log(`  ${rows.length} ${title}`);
+    for (const r of rows.slice(0, 3)) console.log(`    ${fmt(r)}`);
+    if (rows.length > 3) console.log(`    ... and ${rows.length - 3} more (see -o output)`);
+  };
+  show('call(s) to a proto service with no implementation found', result.notes.unresolvedCalls, (r) => `${r.unit} -> ${r.service} at ${r.file}:${r.line}`);
+  show('wired env var(s) never read by the owner\'s code', result.notes.wiringNotReadByCode, (r) => `${r.owner} -> ${r.target} (${r.envVar})`);
+  show('proto service(s) implemented by more than one unit', result.notes.ambiguousServers, (r) => `${r.service}: ${r.units.join(', ')}`);
 } else if (cmd === 'score' && a && b) {
   const s = score(JSON.parse(fs.readFileSync(a, 'utf8')), JSON.parse(fs.readFileSync(b, 'utf8')));
   console.log(`edges found ${s.found}/${s.total} (recall ${pct(s.recall)}, precision ${pct(s.precision)})`);

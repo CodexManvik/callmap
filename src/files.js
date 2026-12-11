@@ -27,11 +27,18 @@ export function walk(root) {
         const isDockerfile = e.name === 'Dockerfile' || e.name.startsWith('Dockerfile.');
         const isEnvFile = e.name === '.env' || e.name.startsWith('.env.');
         if (!TEXT_EXT.has(ext) && !isDockerfile && !isEnvFile) continue;
-        if (fs.statSync(full).size > MAX_BYTES) continue;
-        out.push({ rel: toPosix(path.relative(root, full)), text: fs.readFileSync(full, 'utf8') });
+        try {
+          if (fs.statSync(full).size > MAX_BYTES) continue;
+          const text = fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, '');
+          if (text.includes('\u0000')) continue; // binary content under a source extension
+          out.push({ rel: toPosix(path.relative(root, full)), text });
+        } catch {
+          // unreadable file or broken symlink: skip it, don't abort the run
+        }
       }
     }
   };
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
   visit(root);
   return out;
 }

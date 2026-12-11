@@ -11,13 +11,17 @@ import { findWiring } from './wiring.js';
 //   services proto service -> the unit that implements it
 //   edges    from -> to, with kind, confidence and file:line evidence
 //   notes    things worth a human look (unresolved calls, unused wiring)
+// http(s) values are HTTP; ws(s) values are WebSocket; anything else is just wiring.
+const schemeKind = (scheme) => (/^https?$/.test(scheme ?? '') ? 'http' : /^wss?$/.test(scheme ?? '') ? 'ws' : 'wiring');
+
 export function extract(root, { includeDeclared = false } = {}) {
   const files = walk(root);
   const units = findUnits(files);
 
   const protoServices = new Map();
   for (const f of files.filter((x) => x.rel.endsWith('.proto'))) {
-    for (const s of parseProto(f.text)) if (!protoServices.has(s.name)) protoServices.set(s.name, s);
+    // grpc.health.v1 and friends are infrastructure, not an application's services.
+    for (const s of parseProto(f.text)) if (!/^grpc\.(health|reflection)\b/.test(s.package) && !protoServices.has(s.name)) protoServices.set(s.name, s);
   }
 
   const code = files
@@ -26,17 +30,22 @@ export function extract(root, { includeDeclared = false } = {}) {
 
   // Who implements each proto service.
   const servers = new Map();
+  const notes = { unresolvedCalls: [], wiringNotReadByCode: [], ambiguousServers: [] };
   for (const f of code) {
     for (const h of findServers(f.ext, f.text)) {
-      if (protoServices.has(h.service) && !servers.has(h.service)) servers.set(h.service, { unit: f.unit.name, file: f.rel, line: h.line });
+      if (!protoServices.has(h.service)) continue;
+      const known = servers.get(h.service);
+      if (!known) servers.set(h.service, { unit: f.unit.name, file: f.rel, line: h.line });
+      else if (known.unit !== f.unit.name) notes.ambiguousServers.push({ service: h.service, units: [known.unit, f.unit.name] });
     }
   }
 
   const edges = new Map();
-  const notes = { unresolvedCalls: [], wiringNotReadByCode: [] };
   const addEvidence = (from, to, kind, confidence, ev) => {
     const key = `${from}>${to}`;
     const e = edges.get(key) ?? { from, to, kind, confidence, evidence: [] };
+    if (ev.infra) e.targetKind = 'infra';
+    delete ev.infra;
     if (kind === 'grpc') { e.kind = 'grpc'; e.confidence = 'resolved'; }
     e.evidence.push(ev);
     edges.set(key, e);
@@ -59,27 +68,32 @@ export function extract(root, { includeDeclared = false } = {}) {
   const wiring = findWiring(files, units.map((u) => u.name));
   for (const w of wiring) {
     const owner = units.find((u) => u.name === w.owner);
+    const ev0 = { infra: w.infra };
     const readers = owner
       ? files.filter((f) => f.rel.startsWith(owner.root + '/') && f.rel !== w.file && !isGenerated(f.rel, f.text) && new RegExp(`\\b${w.envVar}\\b`).test(f.text))
       : [];
     if (!readers.length) {
       notes.wiringNotReadByCode.push(w);
       if (includeDeclared) {
-        const kind = /^https?$/.test(w.scheme ?? '') ? 'http' : 'wiring';
-        addEvidence(w.owner, w.target, kind, 'declared', { file: w.file, line: w.line, snippet: w.snippet });
+        addEvidence(w.owner, w.target, schemeKind(w.scheme), 'declared', { ...ev0, file: w.file, line: w.line, snippet: w.snippet });
       }
       continue;
     }
     const hit = readers[0];
     const line = hit.text.split(/\r?\n/).findIndex((l) => new RegExp(`\\b${w.envVar}\\b`).test(l)) + 1;
-    addEvidence(w.owner, w.target, 'wiring', 'inferred', { file: hit.rel, line, snippet: `reads ${w.envVar}`, wiredIn: `${w.file}:${w.line}` });
-    // An http(s):// value, or a reader line that mentions http, makes it an HTTP edge.
+    addEvidence(w.owner, w.target, 'wiring', 'inferred', { ...ev0, file: hit.rel, line, snippet: `reads ${w.envVar}`, wiredIn: `${w.file}:${w.line}` });
+    // A URL scheme in the value, or a reader line that mentions http, sets the protocol.
     const e = edges.get(`${w.owner}>${w.target}`);
-    if (e.kind === 'wiring' && (/^https?$/.test(w.scheme ?? '') || /http/i.test(hit.text.split(/\r?\n/)[line - 1] ?? ''))) e.kind = 'http';
+    if (e.kind === 'wiring') {
+      const k = schemeKind(w.scheme);
+      if (k !== 'wiring') e.kind = k;
+      else if (/http/i.test(hit.text.split(/\r?\n/)[line - 1] ?? '')) e.kind = 'http';
+    }
   }
 
   return {
     root: path.basename(path.resolve(root)),
+    ...(units.length ? {} : { warning: 'No Dockerfile found, so no deployable units. callmap treats a directory with a Dockerfile as a service.' }),
     units: units.map((u) => u.name).sort(),
     services: Object.fromEntries([...servers].map(([s, v]) => [s, v.unit]).sort()),
     edges: [...edges.values()].sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to)),

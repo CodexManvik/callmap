@@ -28,7 +28,7 @@ function readEnvFiles(files) {
   for (const f of files.filter((x) => /(^|\/)\.env(\.|$)/.test(x.rel))) {
     for (const line of f.text.split(/\r?\n/)) {
       const m = /^\s*(?:export\s+)?(\w+)=(.*)$/.exec(line);
-      if (m && !(m[1] in env)) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+      if (m && !(m[1] in env)) env[m[1]] = m[2].replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
     }
   }
   return env;
@@ -36,6 +36,7 @@ function readEnvFiles(files) {
 
 export function findWiring(files, unitNames) {
   const names = new Set(unitNames);
+  const infra = new Set(); // other things the manifests deploy: flagd, a database, a broker
   const dotenv = readEnvFiles(files);
   const out = [];
 
@@ -43,17 +44,36 @@ export function findWiring(files, unitNames) {
     if (TELEMETRY.test(envVar) || rawValue == null) return;
     const resolved = expand(rawValue, dotenv);
     const target = hostOf(resolved);
-    if (!target || !names.has(target.host) || target.host === owner) return;
-    out.push({ owner, target: target.host, envVar, scheme: target.scheme, file, line, snippet: `${envVar}=${resolved}` });
+    if (!target || target.host === owner) return;
+    const isUnit = names.has(target.host);
+    if (!isUnit && !infra.has(target.host)) return;
+    out.push({ owner, target: target.host, infra: !isUnit, envVar, scheme: target.scheme, file, line, snippet: `${envVar}=${resolved}` });
   };
 
+  // Pass 1: parse every manifest and collect the names it deploys.
+  const parsed = [];
   for (const f of files) {
     if (!/\.ya?ml$/.test(f.rel) || f.text.includes('{{')) continue;
     const lc = new LineCounter();
     let docs;
     try { docs = parseAllDocuments(f.text, { lineCounter: lc }); } catch { continue; }
-    const lineOf = (node) => (node?.range ? lc.linePos(node.range[0]).line : 0);
+    parsed.push({ f, lc, docs });
+    for (const doc of docs) {
+      const js = doc.toJS();
+      if (!js || typeof js !== 'object') continue;
+      if (['Deployment', 'StatefulSet', 'Service'].includes(js.kind) && js.metadata?.name) infra.add(String(js.metadata.name).toLowerCase());
+      if (js.services && typeof js.services === 'object' && !js.kind) {
+        for (const [key, svc] of Object.entries(js.services)) {
+          infra.add(key.toLowerCase());
+          if (svc?.container_name) infra.add(String(svc.container_name).toLowerCase());
+        }
+      }
+    }
+  }
 
+  // Pass 2: env vars whose value names one of those.
+  for (const { f, lc, docs } of parsed) {
+    const lineOf = (node) => (node?.range ? lc.linePos(node.range[0]).line : 0);
     for (const doc of docs) {
       const js = doc.toJS();
       if (!js || typeof js !== 'object') continue;

@@ -3,7 +3,9 @@
 // A pattern is [regex, which capture group holds the name].
 // Scans the whole text, not line by line: registrations often wrap, as in
 // server.addService(\n  pkg.PaymentService.service, ...).
-function scan(text, patterns) {
+const NON_CODE = /^\s*(?:import\b|using\b|#include\b|from\s+\S+\s+import\b|(?:\/\/|#|\*|\/\*))/;
+
+function scan(text, patterns, { skipNonCode = false } = {}) {
   const hits = [];
   const rows = text.split(/\r?\n/);
   // Offsets of each line start, from the real newline positions, so CRLF
@@ -18,6 +20,7 @@ function scan(text, patterns) {
   for (const [re, group] of patterns) {
     for (const m of text.matchAll(re)) {
       const i = lineAt(m.index);
+      if (skipNonCode && NON_CODE.test(rows[i])) continue;
       hits.push({ service: m[group], line: i + 1, snippet: rows[i].trim() });
     }
   }
@@ -52,7 +55,7 @@ const ALIAS = { '.ts': '.js', '.tsx': '.js', '.mjs': '.js', '.cjs': '.js', '.kt'
 const family = (ext) => ALIAS[ext] ?? ext;
 
 export const findServers = (ext, text) => scan(text, SERVERS[family(ext)] ?? []);
-export const findClients = (ext, text) => scan(text, CLIENTS[family(ext)] ?? []);
+export const findClients = (ext, text) => scan(text, CLIENTS[family(ext)] ?? [], { skipNonCode: true });
 
 // Generated names carry a suffix the proto doesn't: CartServiceClient,
 // ProductCatalogServiceBlockingStub. Try the name as written, then trimmed.

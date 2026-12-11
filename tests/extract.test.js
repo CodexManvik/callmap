@@ -135,3 +135,64 @@ test('ServiceMap payload maps kinds to dependency types and keeps slugs valid', 
   assert.ok(p.services.every((s) => s.tier === 2 && s.ownerTeam === 'platform' && s.name.length >= 2));
   assert.deepEqual(p.dependencies.map((d) => d.type), ['sync', 'async', 'datastore']);
 });
+
+test('imports and comments are not call sites', () => {
+  const root = makeRepo({
+    'protos/shop.proto': PROTO,
+    'web/Dockerfile': DOCKER,
+    'web/App.java': 'import shop.CartServiceGrpc.CartServiceBlockingStub;\n// private CartServiceBlockingStub old;\n',
+    'cart/Dockerfile': DOCKER,
+    'cart/Cart.java': 'public class C extends CartServiceGrpc.CartServiceImplBase {}\n',
+  });
+  assert.deepEqual(keys(extract(root)), []);
+  const used = makeRepo({
+    'protos/shop.proto': PROTO,
+    'web/Dockerfile': DOCKER,
+    'web/App.java': 'import shop.CartServiceGrpc.CartServiceBlockingStub;\nclass A { CartServiceBlockingStub cart; }\n',
+    'cart/Dockerfile': DOCKER,
+    'cart/Cart.java': 'public class C extends CartServiceGrpc.CartServiceImplBase {}\n',
+  });
+  const r = extract(used);
+  assert.deepEqual(keys(r), ['web>cart:grpc']);
+  assert.equal(r.edges[0].evidence[0].line, 2);
+});
+
+test('grpc health services are ignored', () => {
+  const root = makeRepo({
+    'protos/health.proto': 'syntax = "proto3";\npackage grpc.health.v1;\nservice Health { rpc Check(R) returns (S); }\n',
+    'a/Dockerfile': DOCKER, 'a/main.go': 'c := healthpb.NewHealthClient(conn)\n',
+    'b/Dockerfile': DOCKER, 'b/main.go': 'healthpb.RegisterHealthServer(s, h)\n',
+  });
+  assert.deepEqual(keys(extract(root)), []);
+});
+
+test('wiring to a deployed non-unit (a database, a flag service) is an infra edge', () => {
+  const root = makeRepo({
+    'web/Dockerfile': DOCKER,
+    'web/main.go': 'os.Getenv("DB_ADDR"); os.Getenv("SOCKET_URL")\n',
+    'compose.yaml': 'services:\n  web:\n    environment:\n      DB_ADDR: db:5432\n      SOCKET_URL: wss://push:443/x\n  db:\n    image: postgres\n  push:\n    image: p\n',
+  });
+  const r = extract(root);
+  assert.deepEqual(keys(r), ['web>db:wiring', 'web>push:ws']);
+  assert.ok(r.edges.every((e) => e.targetKind === 'infra'));
+});
+
+test('infra edges are reported but not scored', () => {
+  const result = { edges: [{ from: 'a', to: 'b', kind: 'grpc' }, { from: 'a', to: 'db', kind: 'wiring', targetKind: 'infra' }] };
+  const s = score(result, { edges: [{ from: 'a', to: 'b', kind: 'grpc' }] });
+  assert.equal(s.precision, 1);
+});
+
+test('a repo with no Dockerfile warns instead of silently returning nothing', () => {
+  const r = extract(makeRepo({ 'a/main.go': 'package main\n' }));
+  assert.match(r.warning, /No Dockerfile/);
+});
+
+test('an .env value with a trailing comment still resolves', () => {
+  const root = makeRepo({
+    '.env': 'API_ADDR=api:80 # the api\n',
+    'compose.yaml': 'services:\n  web:\n    environment:\n      - API_ADDR\n  api:\n    image: x\n',
+    'web/Dockerfile': DOCKER, 'web/m.py': 'os.environ["API_ADDR"]\n', 'api/Dockerfile': DOCKER,
+  });
+  assert.deepEqual(keys(extract(root)), ['web>api:wiring']);
+});

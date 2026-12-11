@@ -31,8 +31,8 @@ Edge confidence: `resolved` (client and server both found in code), `inferred` (
 
 | Repo | Result |
 |---|---|
-| Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP). No false edges. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. |
-| OpenTelemetry Demo @ bc82e79 | 31 edges, **not scored** (no ground truth). I read the evidence line for each of the 14 edges from `checkout` and `frontend`; all are real. It found gRPC (frontend, checkout, recommendation), HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka dependencies, and the Envoy proxy routes. |
+| Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP), and nothing extra between application units. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. It also reports one edge to infrastructure (cartservice → redis-cart), which the truth doesn't count. |
+| OpenTelemetry Demo @ bc82e79 | 43 edges (31 between application units, 12 to infrastructure such as flagd, a database and valkey), **not scored** (no ground truth). An independent reviewer opened the cited line for the 14 edges from `checkout` and `frontend` and about 25 others; none were fabricated. It found gRPC, HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka, WebSocket and the Envoy proxy routes. Known misses are listed under Limits. |
 
 Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on, and it, and the tests I wrote alongside it, exposed bugs that are now fixed and covered: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
 
@@ -55,14 +55,18 @@ That is the answer to "who is affected if CurrencyService changes?" that took an
 - Edges are between units, not methods. It doesn't yet say which rpc is called.
 - Rust (tonic), Ruby and PHP servers are not recognised as gRPC servers; their HTTP edges are found through wiring only.
 - An env var that a framework reads on its own (Locust's `LOCUST_HOST`) never appears in code, so it only shows with `--declared`.
+- Code that lives outside the owner's directory but is copied in by its Dockerfile (the OpenTelemetry Demo's `mcp` and `agent` read `APPLICATION_ENDPOINT` from `src/shared`) is not seen, so those edges are missed.
+- The wiring owner is the compose service name or Deployment name. If that differs from the directory name, its wiring edges are lost.
+- Every compose file is read, including optional overlays, so optional services appear as ordinary edges.
 - Helm templates (`{{ }}`) are skipped.
-- Infrastructure (Kafka, an OpenTelemetry collector, a proxy) shows up as ordinary units when it has a Dockerfile. There is no type column yet.
+- Infrastructure that has a Dockerfile (Kafka, a proxy) is treated as a unit; infrastructure that doesn't (flagd, databases) is an edge with `targetKind: "infra"`. Neither has a richer type yet.
+- If two units register the same proto service, the first one found wins and the clash is listed in `notes.ambiguousServers`.
 
 ## Use
 
 ```
 npm install
-npm test                     # 10 tests on synthetic repos, no network
+npm test                     # 17 tests on synthetic repos, no network
 node src/cli.js extract <repo> [-o out.json] [--declared]
 node src/cli.js score out.json truth.json
 ```
