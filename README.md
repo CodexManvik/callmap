@@ -37,9 +37,10 @@ Edge confidence: `resolved` (client and server both found in code), `inferred` (
 | Repo | Result |
 |---|---|
 | Online Boutique @ cd7185d | **16/16** against a ground truth I mapped by hand before running anything (14 gRPC, 2 HTTP), and nothing extra between application units. The generated-stub traps (email and recommendation hold `CurrencyService` stubs but never call it) are correctly absent. It also reports one edge to infrastructure (cartservice → redis-cart), which the truth doesn't count. |
-| OpenTelemetry Demo @ bc82e79 | 43 edges (31 between application units, 12 to infrastructure such as flagd, a database and valkey), **not scored** (no ground truth). An independent reviewer opened the cited line for the 14 edges from `checkout` and `frontend` and about 25 others; none were fabricated. It found gRPC, HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka, WebSocket and the Envoy proxy routes. Known misses are listed under Limits. |
+| **Bank of Anthos @ f2d05f7 (held out)** | The ground truth (7 HTTP edges, traced by hand) was committed *before* callmap was run on this repo ([commit a75b87e](https://github.com/CodexManvik/callmap/commit/a75b87e)). **First run: 1 of 7 edges (14% recall, 100% precision).** It exposed two real gaps: services built without a Dockerfile (Jib) weren't units, and addresses supplied through a Kubernetes ConfigMap (`envFrom`) weren't read. I fixed both generally, plus datastore detection from the Dockerfile's base image, and it now scores **7 of 7 (100% / 100%)**. Because I fixed it after seeing the result, 7/7 is a development score. The honest held-out number is the first run. |
+| OpenTelemetry Demo @ bc82e79 | 43 edges (28 between application units, 15 to infrastructure such as flagd, Kafka, databases and valkey), **not scored** (no ground truth). An independent reviewer opened the cited line for the 14 edges from `checkout` and `frontend` and about 25 others; none were fabricated. It found gRPC, HTTP through `.env`-resolved compose wiring (checkout → email, checkout → shipping, shipping → quote), Kafka, WebSocket and the Envoy proxy routes. Known misses are listed under Limits. |
 
-Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on. It, and the tests written alongside it, exposed bugs that are now fixed and covered, which makes it a development set from then on, not a held-out test (a held-out score needs a third repo with its own ground truth). The bugs: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
+Online Boutique is also where I tuned the patterns, so 16/16 there is a regression test, not a generalisation claim. The OpenTelemetry Demo was the first repo the tool had not been tuned on. It, and the tests written alongside it, exposed bugs that are now fixed and covered, which makes it a development set from then on, not a held-out test (Bank of Anthos was then the held-out test: ground truth committed first, first run 1 of 7, fixed afterwards). The bugs: wrapped registrations, a nested `genproto` Dockerfile counted as a unit, CRLF files giving wrong line numbers, and single-line `service` blocks in the proto parser.
 
 ## Into ServiceMap
 
@@ -71,7 +72,7 @@ That is the answer to "who is affected if CurrencyService changes?" that took an
 
 ```
 npm install
-npm test                     # 17 tests on synthetic repos, no network
+npm test                     # 20 tests on synthetic repos, no network
 node src/cli.js extract <repo> [-o out.json] [--declared]
 node src/cli.js score out.json truth.json
 ```

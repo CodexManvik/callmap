@@ -196,3 +196,52 @@ test('an .env value with a trailing comment still resolves', () => {
   });
   assert.deepEqual(keys(extract(root)), ['web>api:wiring']);
 });
+
+const CONFIGMAP = (name, data) => `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ${name}\ndata:\n${Object.entries(data).map(([k, v]) => `  ${k}: "${v}"`).join('\n')}\n`;
+const DEPLOY = (name, extra = '') => `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${name}\nspec:\n  template:\n    spec:\n      containers:\n        - name: ${name}\n          image: x\n${extra}`;
+
+test('envFrom ConfigMap values become wiring, and a Deployment without a Dockerfile is a unit', () => {
+  const root = makeRepo({
+    'k8s/config.yaml': CONFIGMAP('svc-config', { API_ADDR: 'ledger-writer:8080' }),
+    'k8s/web.yaml': DEPLOY('web', '          envFrom:\n            - configMapRef:\n                name: svc-config\n'),
+    'k8s/ledger-writer.yaml': DEPLOY('ledgerwriter'),
+    'web/Dockerfile': DOCKER,
+    'web/app.py': 'import os\nu = "http://{}/x".format(os.environ.get("API_ADDR"))\n',
+    'services/ledgerwriter/pom.xml': '<project/>',
+    'services/ledgerwriter/Main.java': 'class Main {}\n',
+  });
+  // the Deployment is named ledgerwriter but the address says ledger-writer, so no edge
+  assert.deepEqual(keys(extract(root)), []);
+  const ok = makeRepo({
+    'k8s/config.yaml': CONFIGMAP('svc-config', { API_ADDR: 'ledgerwriter:8080' }),
+    'k8s/web.yaml': DEPLOY('web', '          envFrom:\n            - configMapRef:\n                name: svc-config\n'),
+    'k8s/ledgerwriter.yaml': DEPLOY('ledgerwriter'),
+    'web/Dockerfile': DOCKER,
+    'web/app.py': 'import os\nu = "http://{}/x".format(os.environ.get("API_ADDR"))\n',
+    'services/ledger-writer/pom.xml': '<project/>',
+    'services/ledger-writer/Main.java': 'class Main {}\n',
+  });
+  const r = extract(ok);
+  assert.deepEqual(r.units, ['ledgerwriter', 'web']);
+  assert.deepEqual(keys(r), ['web>ledgerwriter:http'], 'a nearby http:// marks the protocol');
+});
+
+test('the ConfigMap next to the Deployment wins when overlays reuse a name', () => {
+  const root = makeRepo({
+    'base/config.yaml': CONFIGMAP('svc-config', { API_ADDR: 'api:80' }),
+    'base/web.yaml': DEPLOY('web', '          envFrom:\n            - configMapRef:\n                name: svc-config\n'),
+    'legacy/config.yaml': CONFIGMAP('svc-config', { API_ADDR: 'monolith.internal:80' }),
+    'web/Dockerfile': DOCKER, 'web/app.py': 'import os\nos.environ["API_ADDR"]\n', 'api/Dockerfile': DOCKER,
+  });
+  assert.deepEqual(keys(extract(root)), ['web>api:wiring']);
+});
+
+test('a unit built FROM a database image is infrastructure', () => {
+  const root = makeRepo({
+    'compose.yaml': 'services:\n  web:\n    environment:\n      DB_ADDR: db:5432\n  db:\n    image: postgres\n',
+    'web/Dockerfile': DOCKER, 'web/m.py': 'import os\nos.environ["DB_ADDR"]\n',
+    'db/Dockerfile': 'FROM postgres:16\n',
+  });
+  const e = extract(root).edges[0];
+  assert.equal(e.targetKind, 'infra');
+});

@@ -4,7 +4,7 @@ import { parseProto } from './proto.js';
 import { findUnits, unitOf } from './units.js';
 import { isGenerated, isTestFile } from './generated.js';
 import { findServers, findClients, resolveServiceName } from './patterns.js';
-import { findWiring } from './wiring.js';
+import { findWiring, findDeployments } from './wiring.js';
 
 // Reads a repo and returns its service graph:
 //   units    deployable directories
@@ -17,6 +17,16 @@ const schemeKind = (scheme) => (/^https?$/.test(scheme ?? '') ? 'http' : /^wss?$
 export function extract(root, { includeDeclared = false } = {}) {
   const files = walk(root);
   const units = findUnits(files);
+  // A Deployment with no Dockerfile (a Jib or buildpack build) still deploys a
+  // service: adopt the directory with the same name as its unit root.
+  const normalise = (s) => s.toLowerCase().replace(/[-_]/g, '');
+  const dirs = new Set(files.map((f) => f.rel.split('/').slice(0, -1).join('/')).filter(Boolean));
+  for (const name of findDeployments(files)) {
+    if (units.some((u) => u.name === name)) continue;
+    const match = [...dirs].filter((d) => normalise(d.split('/').pop()) === normalise(name) && !units.some((u) => d === u.root || d.startsWith(u.root + '/'))).sort((a, b) => a.length - b.length)[0];
+    if (match) units.push({ name, root: match });
+  }
+  units.sort((a, b) => b.root.length - a.root.length);
 
   const protoServices = new Map();
   for (const f of files.filter((x) => x.rel.endsWith('.proto'))) {
@@ -87,9 +97,15 @@ export function extract(root, { includeDeclared = false } = {}) {
     if (e.kind === 'wiring') {
       const k = schemeKind(w.scheme);
       if (k !== 'wiring') e.kind = k;
-      else if (/http/i.test(hit.text.split(/\r?\n/)[line - 1] ?? '')) e.kind = 'http';
+      else if (/http/i.test(hit.text.split(/\r?\n/).slice(Math.max(0, line - 3), line + 1).join(' '))) e.kind = 'http';
     }
   }
+
+  // A unit whose Dockerfile starts from a database or broker image is infrastructure, so edges
+  // to it are reported but not counted as calls between application services.
+  const DATASTORE_IMAGE = /^(?:[\w.-]+\/)*(postgres|postgis|mysql|mariadb|mongo|redis|valkey|memcached|cassandra|rabbitmq|kafka|elasticsearch|opensearch|cockroach|couchdb|influxdb|nats)\b/i;
+  const infraUnits = new Set(units.filter((u) => files.some((f) => /(^|\/)Dockerfile(\.|$)/.test(f.rel) && f.rel.startsWith(u.root + '/') && [...f.text.matchAll(/^\s*FROM\s+(?:--\S+\s+)*(\S+)/gim)].some((m) => DATASTORE_IMAGE.test(m[1])))).map((u) => u.name));
+  for (const e of edges.values()) if (infraUnits.has(e.to)) e.targetKind = 'infra';
 
   return {
     root: path.basename(path.resolve(root)),

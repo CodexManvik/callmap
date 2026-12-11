@@ -34,9 +34,33 @@ function readEnvFiles(files) {
   return env;
 }
 
+// Names of Kubernetes Deployments. A service built without a Dockerfile (a Jib
+// or buildpack image) still shows up here, and extract.js maps it to a directory.
+export function findDeployments(files) {
+  const names = [];
+  for (const f of files) {
+    if (!/\.ya?ml$/.test(f.rel) || f.text.includes('{{')) continue;
+    let docs;
+    try { docs = parseAllDocuments(f.text); } catch { continue; }
+    for (const doc of docs) {
+      const js = doc.toJS();
+      if (js?.kind === 'Deployment' && js.metadata?.name) names.push(String(js.metadata.name).toLowerCase());
+    }
+  }
+  return [...new Set(names)];
+}
+
 export function findWiring(files, unitNames) {
   const names = new Set(unitNames);
   const infra = new Set(); // other things the manifests deploy: flagd, a database, a broker
+  // Several overlays can define a ConfigMap with the same name, so remember where each
+  // came from and prefer the one next to the Deployment that uses it.
+  const configMaps = new Map(); // name -> [{ dir, data }]
+  const dirOf = (rel) => rel.split('/').slice(0, -1).join('/');
+  const configFor = (name, rel) => {
+    const variants = configMaps.get(name) ?? [];
+    return (variants.find((v) => v.dir === dirOf(rel)) ?? variants[0])?.data;
+  };
   const dotenv = readEnvFiles(files);
   const out = [];
 
@@ -62,6 +86,10 @@ export function findWiring(files, unitNames) {
       const js = doc.toJS();
       if (!js || typeof js !== 'object') continue;
       if (['Deployment', 'StatefulSet', 'Service'].includes(js.kind) && js.metadata?.name) infra.add(String(js.metadata.name).toLowerCase());
+      if (js.kind === 'ConfigMap' && js.metadata?.name && js.data) {
+        const name = String(js.metadata.name);
+        configMaps.set(name, [...(configMaps.get(name) ?? []), { dir: dirOf(f.rel), data: js.data }]);
+      }
       if (js.services && typeof js.services === 'object' && !js.kind) {
         for (const [key, svc] of Object.entries(js.services)) {
           infra.add(key.toLowerCase());
@@ -84,7 +112,14 @@ export function findWiring(files, unitNames) {
         const containers = doc.getIn(['spec', 'template', 'spec', 'containers']);
         for (const c of containers?.items ?? []) {
           for (const e of c.get('env')?.items ?? []) {
-            consider(owner, String(e.get('name')), e.get('value'), f.rel, lineOf(e));
+            const ref = e.getIn?.(['valueFrom', 'configMapKeyRef']);
+            const value = ref ? configFor(String(ref.get('name')), f.rel)?.[String(ref.get('key'))] : e.get('value');
+            consider(owner, String(e.get('name')), value, f.rel, lineOf(e));
+          }
+          // envFrom: every key of a ConfigMap becomes an env var of the container.
+          for (const ef of c.get('envFrom')?.items ?? []) {
+            const data = configFor(String(ef.getIn?.(['configMapRef', 'name'])), f.rel);
+            for (const [key, value] of Object.entries(data ?? {})) consider(owner, key, value, f.rel, lineOf(ef));
           }
         }
       }
