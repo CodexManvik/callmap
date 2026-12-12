@@ -85,5 +85,5 @@ Built with Claude Code, directed from the findings of a product review of Code0.
 
 ## Related
 
-- The PRD this prototype supports: [code0-pm-report](https://github.com/CodexManvik/code0-pm-report), `submission/04_PRD_blast_radius.md` (FR-1 to FR-6).
+- The PRD this prototype supports: [code0-blast-radius](https://github.com/CodexManvik/code0-blast-radius), `submission/04_PRD_blast_radius.md` (FR-1 to FR-6).
 - The graph UI that can display these edges: [ServiceMap](https://github.com/CodexManvik/servicemap) (ServiceMap).

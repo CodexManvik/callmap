@@ -1,7 +1,7 @@
 {
   "repo": "GoogleCloudPlatform/microservices-demo",
   "commit": "cd7185d",
-  "source": "Hand-mapped before running any tool; see exploration/ground_truth.md in CodexManvik/code0-pm-report",
+  "source": "Hand-mapped before running any tool; see exploration/ground_truth.md in CodexManvik/code0-blast-radius",
   "edges": [
     {"from":"frontend","to":"adservice","kind":"grpc"},
     {"from":"frontend","to":"cartservice","kind":"grpc"},
