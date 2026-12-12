@@ -1,5 +1,5 @@
 // Turns callmap output into ServiceMap catalog entries and posts them.
-// ServiceMap: https://github.com/CodexManvik/frigga_sde
+// ServiceMap: https://github.com/CodexManvik/servicemap
 
 const ASYNC = /(kafka|rabbit|nats|queue|pubsub|sqs|sns)/;
 const DATASTORE = /(postgres|mysql|mongo|redis|valkey|cassandra|dynamo|memcache|db$)/;

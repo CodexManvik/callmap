@@ -44,7 +44,7 @@ Online Boutique is also where I tuned the patterns, so 16/16 there is a regressi
 
 ## Into ServiceMap
 
-`callmap push` creates the services and dependencies in a [ServiceMap](https://github.com/CodexManvik/frigga_sde) catalog (kafka-like targets become `async`, databases `datastore`, everything else `sync`; cycles are skipped and reported):
+`callmap push` creates the services and dependencies in a [ServiceMap](https://github.com/CodexManvik/servicemap) catalog (kafka-like targets become `async`, databases `datastore`, everything else `sync`; cycles are skipped and reported):
 
 ```
 $ callmap push out/boutique.json --api http://localhost:3100 --team boutique
@@ -86,4 +86,4 @@ Built with Claude Code, directed from the findings of a product review of Code0.
 ## Related
 
 - The PRD this prototype supports: [code0-pm-report](https://github.com/CodexManvik/code0-pm-report), `submission/04_PRD_blast_radius.md` (FR-1 to FR-6).
-- The graph UI that can display these edges: [frigga_sde](https://github.com/CodexManvik/frigga_sde) (ServiceMap).
+- The graph UI that can display these edges: [ServiceMap](https://github.com/CodexManvik/servicemap) (ServiceMap).
